@@ -1,379 +1,1431 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>路權申請歷史與審核進度查詢</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+
+    <link
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"
+      rel="stylesheet"
+    />
+
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
+    />
+
     <style>
-        body {
-            background-color: #f8f9fa;
-            padding-top: 20px;
-            padding-bottom: 20px;
+      body {
+        background-color: #f8f9fa;
+        padding-top: 20px;
+        padding-bottom: 20px;
+      }
+
+      .page-title {
+        font-weight: 700;
+        color: #2c3e50;
+        margin-bottom: 0;
+        font-size: 1.2rem;
+        letter-spacing: -0.5px;
+      }
+
+      @media (min-width: 768px) {
+        .page-title {
+          font-size: 1.75rem;
         }
+      }
 
-		.page-title {
-			font-weight: 700;
-			color: #2c3e50;
-			margin-bottom: 0;
-			font-size: 1.2rem;
-			letter-spacing: -0.5px;
-		}
+      .card {
+        margin-bottom: 15px;
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+      }
 
-		@media (min-width: 768px) {
-			.page-title {
-				font-size: 1.75rem;
-			}
-		}
+      .badge-status {
+        font-size: 0.9rem;
+        padding: 0.5em 0.75em;
+      }
 
-        .card {
-            margin-bottom: 15px;
-            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
-        }
+      /* 預設桌機版：不強制換行，讓地址連續顯示 */
+      .address-break {
+        display: inline;
+      }
 
-        .badge-status {
-            font-size: 0.9rem;
-            padding: 0.5em 0.75em;
-        }
-
-        /* 預設桌機版：不強制換行，讓地址連續顯示 */
+      /* 手機版 */
+      @media (max-width: 576px) {
         .address-break {
-            display: inline;
+          display: block;
         }
 
-        /* 手機版（螢幕寬度 576px 以下）：顯示換行 */
-        @media (max-width: 576px) {
-            .address-break {
-                display: block;
-            }
+        .page-header-actions {
+          gap: 5px;
         }
+
+        .page-header-actions .btn {
+          font-size: 0.75rem;
+          padding: 0.3rem 0.5rem;
+        }
+      }
+
+      /* 手動匯入 Modal */
+      .manual-import-label {
+        font-weight: 600;
+        color: #34495e;
+      }
+
+      .required-mark {
+        color: #dc3545;
+        margin-left: 2px;
+      }
+
+      .manual-import-hint {
+        font-size: 0.78rem;
+        color: #6c757d;
+      }
+
+      .manual-import-loading {
+        display: none;
+      }
+
+      /* 已下載按鈕 */
+      .download-status-badge {
+        font-size: 0.7rem;
+        padding: 0.15rem 0.4rem;
+        cursor: pointer;
+      }
+
+      .download-status-badge:hover {
+        background-color: #e8f5e9 !important;
+      }
     </style>
-</head>
+  </head>
 
-<body>
-    <div class="container" style="max-width: 600px;">
-        <!-- 頂部標題與功能切換按鈕 -->
-        <div class="d-flex justify-content-between align-items-center mb-3">
-            <h3 class="page-title">📋 歷史申請與審核進度</h3>
-            <a href="/calendar-view" class="btn btn-outline-primary btn-sm">
-                <i class="bi bi-calendar-date"></i> 日曆檢視
-            </a>
-        </div>
+  <body>
+    <div class="container" style="max-width: 600px">
+      <!-- ========================================================= -->
+      <!-- 頂部標題與功能按鈕 -->
+      <!-- ========================================================= -->
+      <div
+        class="d-flex justify-content-between align-items-center mb-3 page-header-actions"
+      >
+        <h3 class="page-title">📋 歷史申請與審核進度</h3>
 
-        <!-- 地址搜尋列 -->
-        <div class="input-group mb-4">
-            <input type="text" id="search-input" class="form-control" placeholder="輸入施工地址關鍵字或案件編號"
-                onkeydown="if(event.key==='Enter') searchRecords()">
-            <button class="btn btn-outline-primary" type="button" onclick="searchRecords()">🔍 搜尋</button>
-            <button class="btn btn-outline-secondary" type="button" onclick="resetSearch()">重置</button>
-        </div>
+        <div class="d-flex align-items-center gap-2">
+          <!-- 手動匯入 -->
+          <button
+            type="button"
+            id="openManualImport"
+            class="btn btn-primary btn-sm"
+            data-bs-toggle="modal"
+            data-bs-target="#manualImportModal"
+          >
+            <i class="bi bi-cloud-arrow-up"></i>
+            手動匯入
+          </button>
 
-        <!-- 訊息提示區塊 -->
-        <div id="message-container"></div>
+          <!-- 日曆檢視 -->
+          <a href="/calendar-view" class="btn btn-outline-primary btn-sm">
+            <i class="bi bi-calendar-date"></i>
+            日曆檢視
+          </a>
+        </div>
+      </div>
 
-        <!-- 資料動態渲染區塊 -->
-        <div id="records-container">
-            <div id="loading-spinner" class="text-center py-5">
-                <div class="spinner-border text-primary" role="status">
-                    <span class="visually-hidden">載入中...</span>
-                </div>
-                <p class="text-muted mt-2" style="font-size: 0.9rem;">正在載入歷史紀錄，請稍候...</p>
-            </div>
-        </div>
+      <!-- ========================================================= -->
+      <!-- 地址搜尋列 -->
+      <!-- ========================================================= -->
+      <div class="input-group mb-4">
+        <input
+          type="text"
+          id="search-input"
+          class="form-control"
+          placeholder="輸入施工地址關鍵字或案件編號"
+          onkeydown="if (event.key === 'Enter') searchRecords();"
+        />
 
-        <!-- 載入更多與重新整理按鈕區塊 -->
-        <div class="text-center mt-4 mb-5" id="action-buttons" style="display: none;">
-            <button id="load-more-btn" class="btn btn-primary btn-sm me-2" onclick="loadRecords()">📥 載入更多 (5筆)</button>
-            <button class="btn btn-outline-secondary btn-sm" onclick="window.location.reload()">🔄 重新整理</button>
+        <button
+          class="btn btn-outline-primary"
+          type="button"
+          onclick="searchRecords()"
+        >
+          🔍 搜尋
+        </button>
+
+        <button
+          class="btn btn-outline-secondary"
+          type="button"
+          onclick="resetSearch()"
+        >
+          重置
+        </button>
+      </div>
+
+      <!-- ========================================================= -->
+      <!-- 訊息提示區塊 -->
+      <!-- ========================================================= -->
+      <div id="message-container"></div>
+
+      <!-- ========================================================= -->
+      <!-- 資料動態渲染區塊 -->
+      <!-- ========================================================= -->
+      <div id="records-container">
+        <div id="loading-spinner" class="text-center py-5">
+          <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden"> 載入中... </span>
+          </div>
+
+          <p class="text-muted mt-2" style="font-size: 0.9rem">
+            正在載入歷史紀錄，請稍候...
+          </p>
         </div>
-        <div id="no-more-msg" class="text-center text-muted mb-4" style="display: none; font-size: 0.9rem;">
-            沒有更多歷史紀錄了
-        </div>
+      </div>
+
+      <!-- ========================================================= -->
+      <!-- 載入更多與重新整理按鈕 -->
+      <!-- ========================================================= -->
+      <div
+        class="text-center mt-4 mb-5"
+        id="action-buttons"
+        style="display: none"
+      >
+        <button
+          id="load-more-btn"
+          class="btn btn-primary btn-sm me-2"
+          onclick="loadRecords()"
+        >
+          📥 載入更多 (5筆)
+        </button>
+
+        <button
+          class="btn btn-outline-secondary btn-sm"
+          onclick="window.location.reload()"
+        >
+          🔄 重新整理
+        </button>
+      </div>
+
+      <div
+        id="no-more-msg"
+        class="text-center text-muted mb-4"
+        style="display: none; font-size: 0.9rem"
+      >
+        沒有更多歷史紀錄了
+      </div>
     </div>
 
-    <script>
-        let currentOffset = 0;
-        let requestSeq = 0; // 用於防止競態條件（Race Condition）
-        const userId = "{{ user_id }}";
+    <!-- ========================================================= -->
+    <!-- 手動匯入 Modal -->
+    <!-- ========================================================= -->
+    <div
+      class="modal fade"
+      id="manualImportModal"
+      tabindex="-1"
+      aria-labelledby="manualImportModalLabel"
+      aria-hidden="true"
+    >
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <!-- Modal Header -->
+          <div class="modal-header">
+            <h5 class="modal-title" id="manualImportModalLabel">
+              <i class="bi bi-cloud-arrow-up text-primary me-1"></i>
+              手動匯入申請資料
+            </h5>
 
-        document.addEventListener("DOMContentLoaded", () => {
-            loadRecords();
+            <button
+              type="button"
+              class="btn-close"
+              data-bs-dismiss="modal"
+              aria-label="Close"
+            ></button>
+          </div>
+
+          <!-- Modal Body -->
+          <div class="modal-body">
+            <form id="manualImportForm">
+              <!-- 地址 -->
+              <div class="mb-3">
+                <label
+                  for="importAddress"
+                  class="form-label manual-import-label"
+                >
+                  施工地址
+                  <span class="required-mark">*</span>
+                </label>
+
+                <input
+                  type="text"
+                  id="importAddress"
+                  class="form-control"
+                  placeholder="請輸入施工地址"
+                  maxlength="500"
+                  autocomplete="off"
+                  required
+                />
+              </div>
+
+              <!-- 案件編號 -->
+              <div class="mb-3">
+                <label
+                  for="importCaseNo"
+                  class="form-label manual-import-label"
+                >
+                  案件編號
+                  <span class="required-mark">*</span>
+                </label>
+
+                <input
+                  type="text"
+                  id="importCaseNo"
+                  class="form-control"
+                  placeholder="請輸入案件編號"
+                  maxlength="100"
+                  autocomplete="off"
+                  required
+                />
+              </div>
+
+              <!-- 查詢碼 -->
+              <div class="mb-3">
+                <label
+                  for="importQueryCode"
+                  class="form-label manual-import-label"
+                >
+                  查詢碼
+                  <span class="required-mark">*</span>
+                </label>
+
+                <input
+                  type="text"
+                  id="importQueryCode"
+                  class="form-control"
+                  placeholder="請輸入查詢碼"
+                  maxlength="100"
+                  autocomplete="off"
+                  required
+                />
+              </div>
+
+              <!-- 開始時間 -->
+              <div class="mb-3">
+                <label
+                  for="importStartTime"
+                  class="form-label manual-import-label"
+                >
+                  施工開始時間
+                </label>
+
+                <input
+                  type="datetime-local"
+                  id="importStartTime"
+                  class="form-control"
+                />
+
+                <div class="manual-import-hint mt-1">非必要欄位，可不填寫</div>
+              </div>
+
+              <!-- 結束時間 -->
+              <div class="mb-3">
+                <label
+                  for="importEndTime"
+                  class="form-label manual-import-label"
+                >
+                  施工結束時間
+                </label>
+
+                <input
+                  type="datetime-local"
+                  id="importEndTime"
+                  class="form-control"
+                />
+
+                <div class="manual-import-hint mt-1">非必要欄位，可不填寫</div>
+              </div>
+
+              <!-- User ID -->
+              <div
+                class="alert alert-light border mb-0"
+                style="font-size: 0.8rem"
+              >
+                <i class="bi bi-person-circle me-1"></i>
+
+                <strong>申請人員：</strong>
+
+                <span id="manualImportUserId"> {{ user_id }} </span>
+              </div>
+            </form>
+          </div>
+
+          <!-- Modal Footer -->
+          <div class="modal-footer">
+            <button
+              type="button"
+              class="btn btn-outline-secondary"
+              data-bs-dismiss="modal"
+              id="cancelManualImport"
+            >
+              取消
+            </button>
+
+            <button
+              type="button"
+              class="btn btn-primary"
+              id="submitManualImport"
+            >
+              <span class="submit-normal">
+                <i class="bi bi-cloud-arrow-up me-1"></i>
+                確認匯入
+              </span>
+
+              <span class="manual-import-loading">
+                <span
+                  class="spinner-border spinner-border-sm me-1"
+                  role="status"
+                  aria-hidden="true"
+                ></span>
+
+                匯入中...
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+    <script>
+      let currentOffset = 0;
+      let requestSeq = 0;
+
+      const userId = "{{ user_id }}";
+
+      // =========================================================
+      // 頁面載入
+      // =========================================================
+      document.addEventListener("DOMContentLoaded", () => {
+        loadRecords();
+
+        const submitButton = document.getElementById("submitManualImport");
+
+        if (submitButton) {
+          submitButton.addEventListener("click", submitManualImport);
+        }
+      });
+
+      // =========================================================
+      // 手動匯入
+      // =========================================================
+      function submitManualImport() {
+        const address = document.getElementById("importAddress").value.trim();
+
+        const caseNo = document.getElementById("importCaseNo").value.trim();
+
+        const queryCode = document
+          .getElementById("importQueryCode")
+          .value.trim();
+
+        const startTime = document
+          .getElementById("importStartTime")
+          .value.trim();
+
+        const endTime = document.getElementById("importEndTime").value.trim();
+
+        const urlParams = new URLSearchParams(window.location.search);
+
+        const requestUserId = urlParams.get("userId") || userId || "未知";
+
+        // 必填欄位檢查
+        if (!address || !caseNo || !queryCode) {
+          alert("請填寫完整必要欄位（地址、案件編號、查詢碼）！");
+
+          return;
+        }
+
+        // 檢查施工時間
+        if (startTime && endTime) {
+          const startDate = new Date(startTime);
+          const endDate = new Date(endTime);
+
+          if (endDate < startDate) {
+            alert("施工結束時間不可早於開始時間！");
+
+            return;
+          }
+        }
+
+        const submitButton = document.getElementById("submitManualImport");
+
+        const normalText = submitButton.querySelector(".submit-normal");
+
+        const loadingText = submitButton.querySelector(
+          ".manual-import-loading",
+        );
+
+        // 防止重複送出
+        submitButton.disabled = true;
+
+        if (normalText) {
+          normalText.style.display = "none";
+        }
+
+        if (loadingText) {
+          loadingText.style.display = "inline";
+        }
+
+        document.getElementById("message-container").innerHTML = "";
+
+        fetch("/api/manual-import", {
+          method: "POST",
+
+          headers: {
+            "Content-Type": "application/json",
+          },
+
+          body: JSON.stringify({
+            userId: requestUserId,
+            address: address,
+            caseNo: caseNo,
+            queryCode: queryCode,
+            startTime: startTime,
+            endTime: endTime,
+          }),
+        })
+          .then((response) => {
+            if (!response.ok) {
+              throw new Error(`HTTP ${response.status}`);
+            }
+
+            return response.json();
+          })
+
+          .then((res) => {
+            if (res.success) {
+              alert("匯入成功！");
+
+              const modalElement = document.getElementById("manualImportModal");
+
+              const modal = bootstrap.Modal.getInstance(modalElement);
+
+              if (modal) {
+                modal.hide();
+              }
+
+              document.getElementById("manualImportForm").reset();
+
+              currentOffset = 0;
+              requestSeq++;
+
+              loadRecords();
+            } else {
+              alert("匯入失敗：" + (res.message || "未知錯誤"));
+            }
+          })
+
+          .catch((err) => {
+            console.error("手動匯入錯誤:", err);
+
+            alert("發生未預期的錯誤，請稍後再試。");
+          })
+
+          .finally(() => {
+            submitButton.disabled = false;
+
+            if (normalText) {
+              normalText.style.display = "inline";
+            }
+
+            if (loadingText) {
+              loadingText.style.display = "none";
+            }
+          });
+      }
+
+      // =========================================================
+      // Modal 開啟時
+      // =========================================================
+      document
+        .getElementById("manualImportModal")
+        .addEventListener("show.bs.modal", function () {
+          const userIdElement = document.getElementById("manualImportUserId");
+
+          const urlParams = new URLSearchParams(window.location.search);
+
+          const requestUserId = urlParams.get("userId") || userId || "未知";
+
+          if (userIdElement) {
+            userIdElement.textContent = requestUserId;
+          }
         });
 
-        // 輔助函式：用來移除日期中的年份（保留秒數）
-        function removeYear(dateStr) {
-            if (!dateStr) return '';
-            let parts = dateStr.split(/[\/-]/);
-            if (parts.length >= 3) {
-                return parts.slice(1).join('/');
+      // =========================================================
+      // Modal 關閉後
+      // =========================================================
+      document
+        .getElementById("manualImportModal")
+        .addEventListener("hidden.bs.modal", function () {
+          document.getElementById("manualImportForm").reset();
+        });
+
+      // =========================================================
+      // 日期處理
+      // =========================================================
+      function removeYear(dateStr) {
+        if (!dateStr) {
+          return "";
+        }
+
+        const parts = dateStr.split(/[\/-]/);
+
+        if (parts.length >= 3) {
+          return parts.slice(1).join("/");
+        }
+
+        return dateStr;
+      }
+
+      // =========================================================
+      // Timestamp 格式化
+      // =========================================================
+      function formatTimestamp(dateStr) {
+        if (!dateStr) {
+          return "";
+        }
+
+        let noYear = removeYear(dateStr);
+
+        noYear = noYear.replace(/:\d{2}(\s|$)/, "$1").trim();
+
+        return noYear;
+      }
+
+      // =========================================================
+      // 日期時間格式化
+      // =========================================================
+      function formatDateTimeWithColor(dateStr) {
+        if (!dateStr) {
+          return "";
+        }
+
+        const cleaned = removeYear(dateStr);
+
+        const parts = cleaned.split(" ");
+
+        if (parts.length >= 2) {
+          const datePart = parts[0];
+
+          const timePart = parts.slice(1).join(" ");
+
+          return `
+            <span class="text-primary fw-bold">
+              ${escapeHtml(datePart)}
+            </span>
+
+            <span class="text-dark">
+              ${escapeHtml(timePart)}
+            </span>
+          `;
+        }
+
+        return `
+          <span class="text-primary fw-bold">
+            ${escapeHtml(cleaned)}
+          </span>
+        `;
+      }
+
+      // =========================================================
+      // 地址格式化
+      // =========================================================
+      function formatAddress(addr) {
+        if (!addr) {
+          return "";
+        }
+
+        const match = addr.match(/^(.+?[\u5340\u5e02\u93ae\u9109].+?[\u91cc])/);
+
+        if (match) {
+          const prefix = match[1];
+
+          const rest = addr.slice(prefix.length);
+
+          return `
+            <span class="small">
+              ${escapeHtml(prefix)}
+            </span>
+
+            <span class="address-break"></span>
+
+            ${escapeHtml(rest)}
+          `;
+        }
+
+        return escapeHtml(addr);
+      }
+
+      // =========================================================
+      // 搜尋
+      // =========================================================
+      function searchRecords() {
+        currentOffset = 0;
+
+        document.getElementById("message-container").innerHTML = "";
+
+        document.getElementById("records-container").innerHTML = `
+
+          <div
+            id="loading-spinner"
+            class="text-center py-5"
+          >
+
+            <div
+              class="spinner-border text-primary"
+              role="status"
+            >
+              <span class="visually-hidden">
+                載入中...
+              </span>
+            </div>
+
+            <p
+              class="text-muted mt-2"
+              style="font-size: 0.9rem;"
+            >
+              正在搜尋...
+            </p>
+
+          </div>
+
+        `;
+
+        document.getElementById("no-more-msg").style.display = "none";
+
+        document.getElementById("action-buttons").style.display = "none";
+
+        loadRecords();
+      }
+
+      // =========================================================
+      // 重置搜尋
+      // =========================================================
+      function resetSearch() {
+        document.getElementById("search-input").value = "";
+
+        searchRecords();
+      }
+
+      // =========================================================
+      // 載入歷史紀錄
+      // =========================================================
+      function loadRecords() {
+        const currentSearch = document
+          .getElementById("search-input")
+          .value.trim();
+
+        const thisRequestSeq = ++requestSeq;
+
+        const loadBtn = document.getElementById("load-more-btn");
+
+        if (loadBtn) {
+          loadBtn.disabled = true;
+          loadBtn.innerText = "載入中...";
+        }
+
+        fetch(
+          `/api/history-more?userId=${encodeURIComponent(
+            userId,
+          )}&offset=${currentOffset}&search=${encodeURIComponent(
+            currentSearch,
+          )}`,
+        )
+          .then((res) => res.json())
+
+          .then((data) => {
+            if (thisRequestSeq !== requestSeq) {
+              return;
             }
-            return dateStr;
-        }
 
-        // 輔助函式：僅用來移除送出時間的年份與秒數
-        function formatTimestamp(dateStr) {
-            if (!dateStr) return '';
-            let noYear = removeYear(dateStr);
-            noYear = noYear.replace(/:\d{2}(\s|$)/, '$1').trim();
-            return noYear;
-        }
+            if (data.success) {
+              const container = document.getElementById("records-container");
 
-        // 輔助函式：將完整日期時間字串拆分為「日期」與「時間」，並加上顏色樣式
-        function formatDateTimeWithColor(dateStr) {
-            if (!dateStr) return '';
-            const cleaned = removeYear(dateStr);
-            const parts = cleaned.split(' ');
+              const actionButtons = document.getElementById("action-buttons");
 
-            if (parts.length >= 2) {
-                const datePart = parts[0]; // 例如：06/07
-                const timePart = parts.slice(1).join(' '); // 例如：08:00:00
-                // 日期用深藍色 (text-primary)，時間用深灰色/粗體或特定顏色區分
-                return `<span class="text-primary fw-bold">${datePart}</span> <span class="text-dark">${timePart}</span>`;
-            }
-            return `<span class="text-primary fw-bold">${cleaned}</span>`;
-        }
+              actionButtons.style.display = "block";
 
-        // 輔助函式：將地址在「xx區xx里」後面透過 CSS class 包覆（支援 RWD 手機換行）
-        function formatAddress(addr) {
-            if (!addr) return '';
-            const match = addr.match(/^(.+?[\u5340\u5e02\u93ae\u9109].+?[\u91cc])/);
-            if (match) {
-                const prefix = match[1];
-                const rest = addr.slice(prefix.length);
-                return `<span class="small">${prefix}</span><span class="address-break"></span>${rest}`;
-            }
-            return addr;
-        }
+              if (currentOffset === 0) {
+                container.innerHTML = "";
+              }
 
-        function searchRecords() {
-            currentOffset = 0; // 重置偏移量
-            document.getElementById("message-container").innerHTML = "";
-            document.getElementById("records-container").innerHTML = `
-                <div id="loading-spinner" class="text-center py-5">
-                    <div class="spinner-border text-primary" role="status">
-                        <span class="visually-hidden">載入中...</span>
+              if (data.records.length === 0 && currentOffset === 0) {
+                document.getElementById("message-container").innerHTML = `
+
+                  <div
+                    class="alert alert-info text-center"
+                  >
+                    找不到符合條件的申請歷史紀錄。
+                  </div>
+
+                `;
+
+                if (loadBtn) {
+                  loadBtn.style.display = "none";
+                }
+
+                document.getElementById("no-more-msg").style.display = "none";
+
+                return;
+              }
+
+              data.records.forEach((item, index) => {
+                const uniqueId = `record-${currentOffset}-${index}`;
+
+                const rawStart = item.start_time || "";
+
+                const rawEnd = item.end_time || "";
+
+                const formattedStart = formatDateTimeWithColor(rawStart);
+
+                let formattedEnd = "";
+
+                // 判斷是否為同一天
+                if (rawStart && rawEnd) {
+                  const startDatePart = rawStart.split(" ")[0];
+
+                  const endDatePart = rawEnd.split(" ")[0];
+
+                  if (startDatePart === endDatePart) {
+                    const timeOnly = rawEnd.includes(" ")
+                      ? rawEnd.split(" ")[1]
+                      : rawEnd;
+
+                    formattedEnd = `
+
+                        <span class="text-dark">
+                          ${escapeHtml(timeOnly)}
+                        </span>
+
+                      `;
+                  } else {
+                    formattedEnd = formatDateTimeWithColor(rawEnd);
+                  }
+                } else {
+                  formattedEnd = formatDateTimeWithColor(rawEnd);
+                }
+
+                // 送出時間
+                const timestampFormatted = formatTimestamp(item.timestamp);
+
+                // 地址
+                const formattedAddressHtml = formatAddress(item.address);
+
+                // Card
+                const cardHtml = `
+
+                    <div
+                      class="card"
+                      id="${escapeHtml(uniqueId)}"
+                    >
+
+                      <div class="card-body">
+
+                        <div
+                          class="d-flex justify-content-between align-items-center mb-2"
+                        >
+
+                          <h5
+                            class="card-title text-primary mb-0"
+                            style="line-height: 1.3;"
+                          >
+                            ${formattedAddressHtml}
+                          </h5>
+
+
+                          <span
+                            class="badge bg-secondary badge-status status-badge"
+                          >
+
+                            <span
+                              class="spinner-border spinner-border-sm me-1"
+                              role="status"
+                            ></span>
+
+                            查詢中...
+
+                          </span>
+
+                        </div>
+
+
+                        <p
+                          class="card-text text-muted mb-2"
+                          style="font-size: 0.85rem;"
+                        >
+
+                          🕒 施工時間：
+                          ${formattedStart}
+                          ~
+                          ${formattedEnd}
+
+                          <br>
+
+                          📌 案件編號：
+                          <code>
+                            ${escapeHtml(item.case_no)}
+                          </code>
+
+                          <br>
+
+                          🔑 查詢碼：
+                          <code>
+                            ${escapeHtml(item.query_code || "-")}
+                          </code>
+
+                          <br>
+
+                          🏛️ 主辦機關：
+
+                          <span class="organ-field">
+                            -
+                          </span>
+
+                          <br>
+
+                          👤 承辦人員：
+
+                          <span class="officer-field">
+                            -
+                          </span>
+
+                          <span class="text-muted ms-1"></span>
+
+                          <i
+                            class="bi bi-telephone-fill text-secondary"
+                          ></i>
+
+                          <span class="contact-field">
+                            -
+                          </span>
+
+                        </p>
+
+
+                        <div
+                          class="attachments-container"
+                        ></div>
+
+
+                        <div
+                          class="d-flex justify-content-between align-items-center text-muted mt-2 pt-2 border-top"
+                          style="font-size: 0.75rem;"
+                        >
+
+                          <span>
+                            申請人員：
+                            ${escapeHtml(item.user_name || "未記錄")}
+                          </span>
+
+                          <span>
+                            送件時間：
+                            ${escapeHtml(timestampFormatted)}
+                          </span>
+
+                        </div>
+
+                      </div>
+
                     </div>
-                    <p class="text-muted mt-2" style="font-size: 0.9rem;">正在搜尋...</p>
-                </div>
-            `;
-            document.getElementById("no-more-msg").style.display = "none";
-            document.getElementById("action-buttons").style.display = "none";
-            loadRecords();
-        }
 
-        function resetSearch() {
-            document.getElementById("search-input").value = "";
-            searchRecords();
-        }
+                  `;
 
-        function loadRecords() {
-            const currentSearch = document.getElementById("search-input").value.trim();
-            const thisRequestSeq = ++requestSeq;
+                container.insertAdjacentHTML("beforeend", cardHtml);
+
+                // 非同步取得政府案件詳細資訊
+                fetchCaseDetail(item.case_no, item.query_code, uniqueId);
+              });
+
+              currentOffset += data.records.length;
+
+              if (!data.has_more) {
+                if (loadBtn) {
+                  loadBtn.style.display = "none";
+                }
+
+                document.getElementById("no-more-msg").style.display = "block";
+              } else {
+                if (loadBtn) {
+                  loadBtn.style.display = "inline-block";
+
+                  loadBtn.disabled = false;
+
+                  loadBtn.innerText = "📥 載入更多 (5筆)";
+                }
+
+                document.getElementById("no-more-msg").style.display = "none";
+              }
+            } else {
+              alert("載入資料發生錯誤：" + data.message);
+
+              if (loadBtn) {
+                loadBtn.disabled = false;
+
+                loadBtn.innerText = "📥 載入更多 (5筆)";
+              }
+            }
+          })
+
+          .catch((err) => {
+            if (thisRequestSeq !== requestSeq) {
+              return;
+            }
+
+            console.error(err);
+
+            alert("網路連線失敗，請稍後再試");
 
             const loadBtn = document.getElementById("load-more-btn");
+
             if (loadBtn) {
-                loadBtn.disabled = true;
-                loadBtn.innerText = "載入中...";
+              loadBtn.disabled = false;
+
+              loadBtn.innerText = "📥 載入更多 (5筆)";
+            }
+          });
+      }
+
+      // =========================================================
+      // HTML Escape
+      // =========================================================
+      function escapeHtml(value) {
+        return String(value ?? "")
+          .replace(/&/g, "&amp;")
+
+          .replace(/</g, "&lt;")
+
+          .replace(/>/g, "&gt;")
+
+          .replace(/"/g, "&quot;")
+
+          .replace(/'/g, "&#039;");
+      }
+
+      // =========================================================
+      // 標記附件已下載
+      // =========================================================
+      function markAsDownloaded(element) {
+        const parentLi = element.closest("li");
+
+        if (!parentLi) {
+          return;
+        }
+
+        // 下載後立即更新畫面
+        // 不需要等待重新查詢案件
+        renderDownloadState(parentLi, true);
+      }
+
+      // =========================================================
+      // 更新附件下載狀態
+      //
+      // true  = 顯示「✓ 已下載」
+      // false = 移除「✓ 已下載」
+      //
+      // 注意：
+      // 不再建立 Revert 按鈕。
+      // 「✓ 已下載」本身就是可點擊的操作按鈕。
+      // =========================================================
+      function renderDownloadState(parentLi, isDownloaded) {
+        if (!parentLi) {
+          return;
+        }
+
+        const existingBadge = parentLi.querySelector(".download-status-badge");
+
+        // =====================================================
+        // 未下載狀態
+        // =====================================================
+        if (!isDownloaded) {
+          if (existingBadge) {
+            existingBadge.remove();
+          }
+
+          return;
+        }
+
+        // =====================================================
+        // 已下載狀態
+        // =====================================================
+        // 避免重複建立
+        if (existingBadge) {
+          return;
+        }
+
+        const downloadLink = parentLi.querySelector("a");
+
+        if (!downloadLink) {
+          return;
+        }
+
+        const badge = document.createElement("button");
+
+        badge.type = "button";
+
+        badge.className =
+          "btn btn-sm btn-light text-success " +
+          "border border-success ms-2 " +
+          "download-status-badge";
+
+        badge.style.fontSize = "0.7rem";
+
+        badge.style.padding = "0.15rem 0.4rem";
+
+        badge.title = "點擊移除已下載標記";
+
+        badge.innerHTML = "✓ 已下載";
+
+        // 點擊「已下載」後進行 Revert
+        badge.addEventListener("click", function () {
+          revertDownloaded(badge);
+        });
+
+        parentLi.appendChild(badge);
+      }
+
+      // =========================================================
+      // 取消附件已下載狀態
+      //
+      // 現在由「✓ 已下載」按鈕觸發
+      // =========================================================
+      function revertDownloaded(button) {
+        if (!button) {
+          return;
+        }
+
+        const parentLi = button.closest("li");
+
+        if (!parentLi) {
+          return;
+        }
+
+        const downloadLink = parentLi.querySelector("a");
+
+        if (!downloadLink) {
+          return;
+        }
+
+        // =====================================================
+        // 防止重複操作
+        // =====================================================
+        if (button.dataset.loading === "true") {
+          return;
+        }
+
+        // =====================================================
+        // 詢問使用者
+        // =====================================================
+        const confirmed = confirm(
+          "確定要移除「已下載」標記嗎？\n\n" +
+            "注意：此操作只會移除下載狀態，" +
+            "不會刪除已下載的檔案。",
+        );
+
+        // 使用者取消
+        if (!confirmed) {
+          return;
+        }
+
+        // =====================================================
+        // 取得案件資訊
+        // =====================================================
+        const urlParams = new URLSearchParams(window.location.search);
+
+        const requestUserId = urlParams.get("userId") || userId || "未知";
+
+        const caseNo = downloadLink.dataset.caseNo;
+
+        const fileName = downloadLink.dataset.fileName;
+
+        if (!caseNo || !fileName) {
+          alert("無法取得附件資訊，請重新整理頁面後再試。");
+
+          return;
+        }
+
+        // =====================================================
+        // 設定 Loading
+        // =====================================================
+        button.dataset.loading = "true";
+
+        button.disabled = true;
+
+        button.innerHTML =
+          '<span class="spinner-border spinner-border-sm me-1" ' +
+          'role="status" aria-hidden="true"></span>' +
+          "處理中...";
+
+        // =====================================================
+        // 呼叫後端 API
+        // =====================================================
+        fetch("/api/revert-download", {
+          method: "POST",
+
+          headers: {
+            "Content-Type": "application/json",
+          },
+
+          body: JSON.stringify({
+            caseNo: caseNo,
+
+            fileName: fileName,
+
+            userId: requestUserId,
+          }),
+        })
+          .then((response) => {
+            return response.json().catch(() => ({
+              success: false,
+
+              message: `HTTP ${response.status}`,
+            }));
+          })
+
+          .then((res) => {
+            if (!res.success) {
+              throw new Error(res.message || "移除下載標記失敗");
             }
 
-            fetch(`/api/history-more?userId=${userId}&offset=${currentOffset}&search=${encodeURIComponent(currentSearch)}`)
-                .then(res => res.json())
-                .then(data => {
-                    if (thisRequestSeq !== requestSeq) return;
+            // =================================================
+            // 只移除前端的下載狀態
+            //
+            // 不刪除實際附件
+            // =================================================
+            renderDownloadState(parentLi, false);
 
-                    if (data.success) {
-                        const container = document.getElementById("records-container");
-                        const actionButtons = document.getElementById("action-buttons");
-                        actionButtons.style.display = "block";
+            showMessage(res.message || "已成功移除下載標記。", "success");
+          })
 
-                        if (currentOffset === 0) {
-                            container.innerHTML = "";
-                        }
+          .catch((err) => {
+            console.error("移除下載狀態失敗:", err);
 
-                        if (data.records.length === 0 && currentOffset === 0) {
-                            document.getElementById("message-container").innerHTML = `
-                                <div class="alert alert-info text-center">找不到符合條件的申請歷史紀錄。</div>
-                            `;
-                            if (loadBtn) loadBtn.style.display = "none";
-                            document.getElementById("no-more-msg").style.display = "none";
-                            return;
-                        }
+            button.dataset.loading = "false";
 
-                        data.records.forEach((item, index) => {
-                            const uniqueId = `record-${currentOffset}-${index}`;
+            button.disabled = false;
 
-                            const rawStart = item.start_time || '';
-                            const rawEnd = item.end_time || '';
+            button.innerHTML = "✓ 已下載";
 
-                            // 判斷是否為同一天
-                            let formattedStart = formatDateTimeWithColor(rawStart);
-                            let formattedEnd = '';
+            showMessage(
+              err.message || "移除下載標記失敗，請稍後再試。",
+              "danger",
+            );
+          });
+      }
 
-                            if (rawStart && rawEnd) {
-                                const startDatePart = rawStart.split(' ')[0];
-                                const endDatePart = rawEnd.split(' ')[0];
-                                if (startDatePart === endDatePart) {
-                                    // 若同一天，結束時間只顯示時間部分（維持時間樣式）
-                                    const timeOnly = rawEnd.includes(' ') ? rawEnd.split(' ')[1] : rawEnd;
-                                    formattedEnd = `<span class="text-dark">${timeOnly}</span>`;
-                                } else {
-                                    formattedEnd = formatDateTimeWithColor(rawEnd);
-                                }
-                            } else {
-                                formattedEnd = formatDateTimeWithColor(rawEnd);
-                            }
+      // =========================================================
+      // 顯示訊息
+      // =========================================================
+      function showMessage(message, type = "info") {
+        const container = document.getElementById("message-container");
 
-                            // 處理送出時間：移除年份與秒數
-                            const timestampFormatted = formatTimestamp(item.timestamp);
-
-                            // 處理 RWD 地址換行
-                            const formattedAddressHtml = formatAddress(item.address);
-
-                            const cardHtml = `
-                                <div class="card" id="${uniqueId}">
-                                    <div class="card-body">
-                                        <div class="d-flex justify-content-between align-items-center mb-2">
-                                            <h5 class="card-title text-primary mb-0" style="line-height: 1.3;">${formattedAddressHtml}</h5>
-                                            <span class="badge bg-secondary badge-status status-badge">
-                                                <span class="spinner-border spinner-border-sm me-1" role="status"></span>查詢中...
-                                            </span>
-                                        </div>
-                                        <p class="card-text text-muted mb-2" style="font-size: 0.85rem;">
-                                            🕒 施工時間：${formattedStart} ~ ${formattedEnd}<br>
-                                            📌 案件編號：<code>${item.case_no}</code><br>
-                                            🏛️ 主辦機關：<span class="organ-field">-</span><br>
-                                            👤 承辦人員：<span class="officer-field">-</span> <span class="text-muted ms-1"></span> <i class="bi bi-telephone-fill text-secondary"></i> <span class="contact-field">-</span>
-                                        </p>
-
-                                        <div class="attachments-container"></div>
-
-                                        <div class="d-flex justify-content-between align-items-center text-muted mt-2 pt-2 border-top" style="font-size: 0.75rem;">
-                                            <span>申請人員：${item.user_name || '未記錄'}</span>
-                                            <span>送件時間：${timestampFormatted}</span>
-                                        </div>
-                                    </div>
-                                </div>
-                            `;
-                            container.insertAdjacentHTML("beforeend", cardHtml);
-
-                            // 非同步動態載入該筆資料的政府狀態與附件
-                            fetchCaseDetail(item.case_no, item.query_code, uniqueId);
-                        });
-
-                        currentOffset += data.records.length;
-
-                        if (!data.has_more) {
-                            if (loadBtn) loadBtn.style.display = "none";
-                            document.getElementById("no-more-msg").style.display = "block";
-                        } else {
-                            if (loadBtn) {
-                                loadBtn.disabled = false;
-                                loadBtn.innerText = "📥 載入更多 (5筆)";
-                            }
-                            document.getElementById("no-more-msg").style.display = "none";
-                        }
-                    } else {
-                        alert("載入資料發生錯誤：" + data.message);
-                        if (loadBtn) {
-                            loadBtn.disabled = false;
-                            loadBtn.innerText = "📥 載入更多 (5筆)";
-                        }
-                    }
-                })
-                .catch(err => {
-                    if (thisRequestSeq !== requestSeq) return;
-                    console.error(err);
-                    alert("網路連線失敗，請稍後再試");
-                    const loadBtn = document.getElementById("load-more-btn");
-                    if (loadBtn) {
-                        loadBtn.disabled = false;
-                        loadBtn.innerText = "📥 載入更多 (5筆)";
-                    }
-                });
+        if (!container) {
+          return;
         }
 
-		function markAsDownloaded(element) {
-			// 找到該行 <li>，檢查是否已經有標籤，沒有的話就動態補上
-			let parentLi = element.closest('li');
-			if (!parentLi.querySelector('.badge')) {
-				let badge = document.createElement('span');
-				badge.className = 'badge bg-light text-success border border-success ms-2';
-				badge.style.fontSize = '0.7rem';
-				badge.innerText = '已下載';
-				parentLi.appendChild(badge);
-			}
-		}
+        container.innerHTML = `
 
-        function fetchCaseDetail(caseNo, queryCode, cardId) {
-            const cardElement = document.getElementById(cardId);
-            if (!cardElement) return;
+          <div
+            class="alert alert-${escapeHtml(type)} alert-dismissible fade show"
+            role="alert"
+          >
 
-            const statusBadge = cardElement.querySelector(".status-badge");
-            const organField = cardElement.querySelector(".organ-field");
-            const officerField = cardElement.querySelector(".officer-field");
-            const contactField = cardElement.querySelector(".contact-field");
-            const attachmentsContainer = cardElement.querySelector(".attachments-container");
+            ${escapeHtml(message)}
 
-            fetch('/api/fetch-case-detail', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ caseNo: caseNo, queryCode: queryCode })
-            })
-                .then(res => res.json())
-                .then(res => {
-                    if (res.success) {
-                        let badgeClass = "bg-secondary";
-                        if (res.status.includes("已結案")) badgeClass = "bg-success";
-                        else if (res.status.includes("辦理中")) badgeClass = "bg-warning text-dark";
+            <button
+              type="button"
+              class="btn-close"
+              data-bs-dismiss="alert"
+              aria-label="Close"
+            ></button>
 
-                        statusBadge.className = `badge ${badgeClass} badge-status`;
-                        statusBadge.innerText = res.status;
+          </div>
 
-                        organField.innerText = res.organ;
-                        officerField.innerText = res.officer;
-                        contactField.innerText = res.contact || "-";
+        `;
 
-                        if (res.attachments && res.attachments.length > 0) {
-							let attList = res.attachments.map(att => {
-								// 根據後端回傳的 is_downloaded 決定是否顯示標記
-								let badgeHtml = att.is_downloaded
-									? `<span class="badge bg-light text-success border border-success ms-2" style="font-size: 0.7rem;">已下載</span>`
-									: '';
+        // 成功訊息自動消失
+        if (type === "success") {
+          setTimeout(() => {
+            const alertElement = container.querySelector(".alert");
 
-								return `
-									<li class="mb-1">
-										<a href="/api/download-attachment?caseNo=${encodeURIComponent(caseNo)}&fileName=${encodeURIComponent(att.file_name)}&url=${encodeURIComponent(att.download_url)}&userId=${encodeURIComponent(userId)}"
-										   target="_blank"
-										   onclick="markAsDownloaded(this)">
-										   ${att.file_name}
-										</a>
-										${badgeHtml}
-									</li>
-								`;
-							}).join("");
+            if (alertElement) {
+              const alert = bootstrap.Alert.getOrCreateInstance(alertElement);
 
-							attachmentsContainer.innerHTML = `
-								<hr class="my-2">
-								<div style="font-size: 0.85rem;">
-									<strong>📎 相關附件與公文：</strong>
-									<ul class="mb-0 ps-3">${attList}</ul>
-								</div>
-							`;
-						}
-                    } else {
-                        statusBadge.className = "badge bg-danger badge-status";
-                        statusBadge.innerText = "查詢失敗";
-                    }
-                })
-                .catch(err => {
-                    console.error("即時查詢失敗:", err);
-                    statusBadge.className = "badge bg-danger badge-status";
-                    statusBadge.innerText = "連線異常";
-                });
+              alert.close();
+            }
+          }, 2500);
         }
+      }
+
+      // =========================================================
+      // 查詢案件詳細資料
+      // =========================================================
+      function fetchCaseDetail(caseNo, queryCode, cardId) {
+        const cardElement = document.getElementById(cardId);
+
+        if (!cardElement) {
+          return;
+        }
+
+        const statusBadge = cardElement.querySelector(".status-badge");
+
+        const organField = cardElement.querySelector(".organ-field");
+
+        const officerField = cardElement.querySelector(".officer-field");
+
+        const contactField = cardElement.querySelector(".contact-field");
+
+        const attachmentsContainer = cardElement.querySelector(
+          ".attachments-container",
+        );
+
+        fetch("/api/fetch-case-detail", {
+          method: "POST",
+
+          headers: {
+            "Content-Type": "application/json",
+          },
+
+          body: JSON.stringify({
+            caseNo: caseNo,
+
+            queryCode: queryCode,
+          }),
+        })
+          .then((res) => res.json())
+
+          .then((res) => {
+            if (res.success) {
+              // =================================================
+              // 案件狀態
+              // =================================================
+              let badgeClass = "bg-secondary";
+
+              if (res.status.includes("已結案")) {
+                badgeClass = "bg-success";
+              } else if (res.status.includes("辦理中")) {
+                badgeClass = "bg-warning text-dark";
+              }
+
+              statusBadge.className = `badge ${badgeClass} badge-status`;
+
+              statusBadge.innerText = res.status;
+
+              organField.innerText = res.organ || "-";
+
+              officerField.innerText = res.officer || "-";
+
+              contactField.innerText = res.contact || "-";
+
+              // =================================================
+              // 附件
+              // =================================================
+              if (res.attachments && res.attachments.length > 0) {
+                const attList = res.attachments
+                  .map((att) => {
+                    // =================================================
+                    // 已下載標記
+                    //
+                    // 注意：
+                    // 不再另外建立 Revert 按鈕。
+                    // 點擊「✓ 已下載」即可移除標記。
+                    // =================================================
+                    const downloadStateHtml = att.is_downloaded
+                      ? `
+
+                            <button
+                              type="button"
+                              class="btn btn-sm btn-light text-success border border-success ms-2 download-status-badge"
+                              style="
+                                font-size: 0.7rem;
+                                padding: 0.15rem 0.4rem;
+                              "
+                              title="點擊移除已下載標記"
+                              onclick="revertDownloaded(this)"
+                            >
+                              ✓ 已下載
+                            </button>
+
+                          `
+                      : "";
+
+                    return `
+
+                        <li class="mb-1">
+
+                          <a
+                            href="/api/download-attachment?caseNo=${encodeURIComponent(
+                              caseNo,
+                            )}&fileName=${encodeURIComponent(
+                              att.file_name,
+                            )}&url=${encodeURIComponent(
+                              att.download_url,
+                            )}&userId=${encodeURIComponent(userId)}"
+
+                            data-case-no="${escapeHtml(caseNo)}"
+
+                            data-file-name="${escapeHtml(att.file_name)}"
+
+                            target="_blank"
+
+                            onclick="markAsDownloaded(this)"
+                          >
+                            ${escapeHtml(att.file_name)}
+                          </a>
+
+                          ${downloadStateHtml}
+
+                        </li>
+
+                      `;
+                  })
+                  .join("");
+
+                attachmentsContainer.innerHTML = `
+
+                  <hr class="my-2">
+
+                  <div
+                    style="font-size: 0.85rem;"
+                  >
+
+                    <strong>
+                      📎 相關附件與公文：
+                    </strong>
+
+                    <ul
+                      class="mb-0 ps-3"
+                    >
+                      ${attList}
+                    </ul>
+
+                  </div>
+
+                `;
+              }
+            } else {
+              statusBadge.className = "badge bg-danger badge-status";
+
+              statusBadge.innerText = "查詢失敗";
+            }
+          })
+
+          .catch((err) => {
+            console.error("即時查詢失敗:", err);
+
+            statusBadge.className = "badge bg-danger badge-status";
+
+            statusBadge.innerText = "連線異常";
+          });
+      }
     </script>
-</body>
-
+  </body>
 </html>

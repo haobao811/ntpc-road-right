@@ -141,3 +141,78 @@ def get_downloaded_attachments():
         print(f"❌ 讀取下載日誌失敗: {e}")
 
     return downloaded_set
+
+
+def remove_download_log(case_no: str, file_name: str) -> bool:
+    """移除指定案件與附件的下載紀錄。
+
+    Args:
+        case_no: 案件編號
+        file_name: 附件檔案名稱
+
+    Returns:
+        bool: 是否有成功移除至少一筆紀錄
+    """
+    if not Path(DOWNLOAD_LOG_FILE).is_file():
+        return False
+
+    try:
+        case_no = str(case_no).strip()
+        file_name = str(file_name).strip()
+
+        if not case_no or not file_name:
+            return False
+
+        rows = []
+        removed = False
+
+        with open(
+            DOWNLOAD_LOG_FILE,
+            mode="r",
+            encoding="utf-8-sig",
+            newline="",
+        ) as f:
+            reader = csv.DictReader(f)
+
+            for row in reader:
+                row_case_no = row.get("案件編號", "").strip()
+                row_file_name = row.get("檔案名稱", "").strip()
+
+                if (
+                    row_case_no == case_no
+                    and row_file_name == file_name
+                ):
+                    removed = True
+                    continue
+
+                rows.append(row)
+
+        if not removed:
+            return False
+
+        fieldnames = [
+            "時間",
+            "使用者ID",
+            "案件編號",
+            "檔案名稱",
+        ]
+
+        with open(
+            DOWNLOAD_LOG_FILE,
+            mode="w",
+            encoding="utf-8-sig",
+            newline="",
+        ) as f:
+            writer = csv.DictWriter(
+                f,
+                fieldnames=fieldnames,
+            )
+
+            writer.writeheader()
+            writer.writerows(rows)
+
+        return True
+
+    except Exception as e:
+        print(f"❌ 移除下載日誌失敗: {e}")
+        return False

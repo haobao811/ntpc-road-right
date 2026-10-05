@@ -40,12 +40,20 @@ from history_logger import (
     append_status_log,
     get_downloaded_attachments,
     get_latest_statuses_for_batch,
+    remove_download_log,
     save_application_log,
 )
 from models import ApplicationResultRecord, DynamicApplyInfo
 from search import parse_case_query_result, query_case_with_local_ocr
+from case_db import (
+    get_closed_case,
+    init_db,
+    save_closed_case,
+)
 
 app = Flask(__name__)
+
+init_db()
 
 # 請確保在這裡直接填入或透過環境變數帶入正確的 LINE Channel 金鑰
 LINE_CHANNEL_ACCESS_TOKEN = os.getenv("LINE_CHANNEL_ACCESS_TOKEN", "你的_Channel_Access_Token")
@@ -495,51 +503,136 @@ DETAIL_CACHE_TTL = 60  # 快取有效時間（秒）
 @app.route("/api/fetch-case-detail", methods=["POST"])
 def api_fetch_case_detail():
     data = request.get_json() or {}
-    case_no = data.get("caseNo")
-    query_code = data.get("queryCode")
 
-    if not case_no or not query_code or case_no == "未知" or query_code == "未知":
-        return jsonify({"success": False, "message": "無效的案件編號或查詢碼"})
+    case_no = str(data.get("caseNo", "")).strip()
+    query_code = str(data.get("queryCode", "")).strip()
 
-    current_time = time.time()
+    if (
+        not case_no
+        or not query_code
+        or case_no == "未知"
+        or query_code == "未知"
+    ):
+        return jsonify({
+            "success": False,
+            "message": "無效的案件編號或查詢碼",
+        })
 
-    # 檢查是否有快取且未過期（60秒內）
-    if case_no in detail_cache:
-        cached_item = detail_cache[case_no]
-        if current_time - cached_item["timestamp"] < DETAIL_CACHE_TTL:
-            # 即使從快取拿，也重新比對一次最新下載狀態（確保即時性）
-            res_data = cached_item["data"].copy()
-            downloaded_set = get_downloaded_attachments()
-            for att in res_data.get("attachments", []):
-                att["is_downloaded"] = (case_no, att["file_name"]) in downloaded_set
-            return jsonify(res_data)
+    # =========================================================
+    # 1. 先檢查本地「已結案案件資料庫」
+    #
+    # 如果已經結案，直接使用 SQLite。
+    # 完全不呼叫政府 API。
+    # =========================================================
 
-    try:
-        html_res = query_case_with_local_ocr(case_no, query_code, max_retries=3)
-        if not html_res:
-            return jsonify({"success": False, "message": "無法連線至政府查詢系統"})
+    closed_case = get_closed_case(case_no)
 
-        case_info = parse_case_query_result(html_res)
-        status_text = case_info.status or "未知狀態"
-
-        # 同步寫入狀態日誌
-        append_status_log(case_no, status_text)
-
-        # 取得目前的下載紀錄集合
+    if closed_case:
         downloaded_set = get_downloaded_attachments()
 
         attachments = []
+
+        for att in closed_case.get("attachments", []):
+            att = dict(att)
+
+            att["is_downloaded"] = (
+                case_no,
+                att.get("file_name", ""),
+            ) in downloaded_set
+
+            attachments.append(att)
+
+        return jsonify({
+            "success": True,
+            "status": closed_case["status"],
+            "organ": closed_case.get("organ") or "-",
+            "officer": closed_case.get("officer") or "-",
+            "contact": closed_case.get("contact") or "",
+            "attachments": attachments,
+            "source": "local_db",
+        })
+
+    # =========================================================
+    # 2. 原本的 60 秒記憶體 Cache
+    # =========================================================
+
+    current_time = time.time()
+
+    if case_no in detail_cache:
+        cached_item = detail_cache[case_no]
+
+        if current_time - cached_item["timestamp"] < DETAIL_CACHE_TTL:
+
+            res_data = cached_item["data"].copy()
+
+            downloaded_set = get_downloaded_attachments()
+
+            for att in res_data.get("attachments", []):
+                att["is_downloaded"] = (
+                    case_no,
+                    att["file_name"],
+                ) in downloaded_set
+
+            return jsonify(res_data)
+
+    # =========================================================
+    # 3. 本地 DB 沒有 → 才查政府 API
+    # =========================================================
+
+    try:
+        html_res = query_case_with_local_ocr(
+            case_no,
+            query_code,
+            max_retries=3,
+        )
+
+        if not html_res:
+            return jsonify({
+                "success": False,
+                "message": "無法連線至政府查詢系統",
+            })
+
+        # =====================================================
+        # 4. 解析政府 API 結果
+        # =====================================================
+
+        case_info = parse_case_query_result(html_res)
+
+        status_text = case_info.status or "未知狀態"
+
+        append_status_log(
+            case_no,
+            status_text,
+        )
+
+        # =====================================================
+        # 5. 取得下載紀錄
+        # =====================================================
+
+        downloaded_set = get_downloaded_attachments()
+
+        attachments = []
+
         for att in case_info.attachments:
-            if att.title.startswith("附件檔案"):
-                is_down = (str(case_no), att.file_name) in downloaded_set
-                attachments.append(
-                    {
-                        "file_name": att.file_name,
-                        "download_url": att.download_url,
-                        "description": att.description,
-                        "is_downloaded": is_down,
-                    }
-                )
+
+            if not att.title.startswith("附件檔案"):
+                continue
+
+            file_name = att.file_name
+
+            attachments.append({
+                "file_name": file_name,
+                "download_url": att.download_url,
+                "description": att.description,
+                "is_downloaded": (
+                    str(case_no),
+                    file_name,
+                ) in downloaded_set,
+            })
+
+        # =====================================================
+        # 6. 組合結果
+        # =====================================================
 
         result_data = {
             "success": True,
@@ -550,15 +643,52 @@ def api_fetch_case_detail():
             "attachments": attachments,
         }
 
-        # 寫入快取與當前時間戳記
-        detail_cache[case_no] = {"timestamp": current_time, "data": result_data}
+        # =====================================================
+        # 7. 如果「已結案」
+        #
+        # 永久寫入 SQLite
+        # =====================================================
+
+        if "已結案" in status_text:
+
+            save_closed_case(
+                case_no=case_no,
+                query_code=query_code,
+                status=status_text,
+                organ=case_info.organ or "-",
+                officer=case_info.officer or "-",
+                contact=case_info.contact or "",
+                attachments=attachments,
+            )
+
+            print(
+                f"💾 已將案件 {case_no} 儲存至本地 SQLite"
+            )
+
+        # =====================================================
+        # 8. 同時保留原本 60 秒記憶體 Cache
+        #
+        # 辦理中的案件還是可以享受 60 秒 Cache
+        # =====================================================
+
+        detail_cache[case_no] = {
+            "timestamp": current_time,
+            "data": result_data,
+        }
 
         return jsonify(result_data)
 
     except Exception as e:
-        return jsonify({"success": False, "message": str(e)})
+        print(
+            f"❌ 查詢案件詳細資料失敗: {e}"
+        )
 
-
+        return jsonify({
+            "success": False,
+            "message": str(e),
+        })
+        
+        
 @app.route("/calendar-view")
 def calendar_view():
     user_id = request.args.get("userId", "")
@@ -709,6 +839,103 @@ def api_download_attachment():
         print(f"❌ 寫入下載紀錄失敗: {e}")
 
     return redirect(download_url)
+
+
+@app.route("/api/revert-download", methods=["POST"])
+def api_revert_download():
+    """取消指定附件的已下載狀態。"""
+    data = request.get_json(silent=True) or {}
+
+    case_no = str(data.get("caseNo", "")).strip()
+    file_name = str(data.get("fileName", "")).strip()
+
+    if not case_no:
+        return jsonify({
+            "success": False,
+            "message": "缺少案件編號。",
+        }), 400
+
+    if not file_name:
+        return jsonify({
+            "success": False,
+            "message": "缺少檔案名稱。",
+        }), 400
+
+    try:
+        removed = remove_download_log(
+            case_no=case_no,
+            file_name=file_name,
+        )
+
+        # 清除案件詳細資料快取，
+        # 讓下次查詢重新取得最新 is_downloaded 狀態。
+        if case_no in detail_cache:
+            del detail_cache[case_no]
+
+        if not removed:
+            return jsonify({
+                "success": False,
+                "message": "找不到對應的下載紀錄，可能已經被 Revert。",
+            }), 404
+
+        return jsonify({
+            "success": True,
+            "message": "已成功取消下載狀態。",
+            "caseNo": case_no,
+            "fileName": file_name,
+        })
+
+    except Exception as e:
+        print(f"❌ Revert 下載狀態失敗: {e}")
+
+        return jsonify({
+            "success": False,
+            "message": f"Revert 失敗：{e}",
+        }), 500
+
+
+@app.route("/api/manual-import", methods=["POST"])
+def api_manual_import():
+    """手動匯入案件編號與查詢碼"""
+    data = request.json or {}
+    user_id = data.get("userId", "未知")
+    address = data.get("address", "").strip()
+    case_no = data.get("caseNo", "").strip()
+    query_code = data.get("queryCode", "").strip()
+    start_time = data.get("startTime", "").strip()
+    end_time = data.get("endTime", "").strip()
+
+    if not address or not case_no or not query_code:
+        return jsonify({"success": False, "message": "施工地址、案件編號與查詢碼皆為必填欄位！"})
+
+    try:
+        # 如果使用者沒有填寫起訖時間，則預設為當前時間與 24 小時後
+        if not start_time:
+            now = datetime.now()
+            start_time = now.strftime("%Y-%m-%d %H:%M")
+            end_time = (now + pd.Timedelta(hours=24)).strftime("%Y-%m-%d %H:%M")
+        elif not end_time:
+            # 預設結束時間為開始時間加 24 小時
+            start_dt = datetime.strptime(start_time, "%Y-%m-%d %H:%M")
+            end_time = (start_dt + pd.Timedelta(hours=24)).strftime("%Y-%m-%d %H:%M")
+
+        # 建立記錄實例
+        record = ApplicationResultRecord(
+            timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            user_id=user_id,
+            address=address,
+            start_time=start_time,
+            end_time=end_time,
+            case_no=case_no,
+            query_code=query_code,
+        )
+
+        # 寫入 CSV 紀錄
+        save_application_log(record)
+
+        return jsonify({"success": True, "message": "手動匯入成功！"})
+    except Exception as e:
+        return jsonify({"success": False, "message": f"匯入失敗: {str(e)}"})
 
 
 if __name__ == "__main__":

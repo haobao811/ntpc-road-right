@@ -206,7 +206,7 @@ class AutoFillForm:
             self.click_save()
         logger.error("驗證碼連續錯誤，已達重試上限")
 
-    def _captcha_error_popup_present(self, timeout: float = 1.0) -> bool:
+    def _captcha_error_popup_present(self, timeout: float = 5.0) -> bool:
         """縮短檢查時間，若驗證碼正確能更快進入下一步"""
         deadline = time.time() + timeout
         while time.time() < deadline:

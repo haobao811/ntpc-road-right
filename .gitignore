@@ -183,3 +183,4 @@ cython_debug/
 output/ntpc-road-right-setup.exe
 applications_log.csv
 *.csv
+db/case_cache.db
