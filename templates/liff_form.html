@@ -250,6 +250,11 @@
 
             const pad = (n) => n.toString().padStart(2, '0');
 
+            const placeholder = document.createElement('option');
+            placeholder.value = "";
+            placeholder.text = "請選擇施工時長";
+            durationCb.appendChild(placeholder);
+
             let validCount = 0;
             ALL_DURATIONS.forEach(item => {
                 const endDt = new Date(startDt.getTime() + item.hours * 60 * 60 * 1000);
