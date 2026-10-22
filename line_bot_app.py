@@ -68,6 +68,83 @@ handler = WebhookHandler(LINE_CHANNEL_SECRET)
 user_session_data = {}
 
 
+from flask import request, Response
+import requests
+@app.route("/mahjong", defaults={"path": ""}, methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+@app.route("/mahjong/<path:path>", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+def mahjong_proxy(path):
+
+    if path:
+        target_url = f"http://127.0.0.1:5001/mahjong/{path}"
+    else:
+        target_url = "http://127.0.0.1:5001/mahjong"
+
+    return proxy_to_mahjong(target_url)
+
+
+@app.route("/api/mahjong/<path:path>", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+def mahjong_api_proxy(path):
+
+    target_url = f"http://127.0.0.1:5001/api/mahjong/{path}"
+
+    return proxy_to_mahjong(target_url)
+
+
+def proxy_to_mahjong(target_url):
+
+    headers = {
+        key: value
+        for key, value in request.headers
+        if key.lower() not in {
+            "host",
+            "content-length"
+        }
+    }
+
+    headers["X-Forwarded-Host"] = request.host
+    headers["X-Forwarded-Proto"] = request.headers.get(
+        "X-Forwarded-Proto",
+        request.scheme
+    )
+
+    if request.remote_addr:
+        headers["X-Forwarded-For"] = request.remote_addr
+
+    resp = requests.request(
+        method=request.method,
+        url=target_url,
+        headers=headers,
+        data=request.get_data(),
+        allow_redirects=False,
+        params=request.args,
+        stream=True,                 # ★ 重要
+    )
+
+    # 不讓 requests 自動解 gzip
+    resp.raw.decode_content = False
+
+    raw_body = resp.raw.read()
+
+    # 這些 hop-by-hop / 長度 header 不直接轉送
+    excluded_headers = {
+        "content-length",
+        "transfer-encoding",
+        "connection",
+    }
+
+    response_headers = [
+        (name, value)
+        for name, value in resp.raw.headers.items()
+        if name.lower() not in excluded_headers
+    ]
+
+    return Response(
+        raw_body,
+        status=resp.status_code,
+        headers=response_headers,
+        direct_passthrough=True,
+    )
+
 # 0. 根目錄預設入口
 @app.route("/")
 def index():
@@ -209,6 +286,17 @@ def handle_file_message(event):
 
         stem_name = Path(original_filename).stem
         clean_addr = re.sub(r"\(\d+\)$", "", stem_name).strip()
+        # 如果 "新北市" 不在地址中
+        if "新北市" not in clean_addr:
+            with ApiClient(configuration) as api_client:
+                line_bot_api = MessagingApi(api_client)
+                line_bot_api.reply_message(
+                    ReplyMessageRequest(
+                        reply_token=event.reply_token,
+                        messages=[TextMessage(text="⚠️ 檔名中未包含「新北市」！目前只開放線上申請新北市路權，其餘縣市仍需手動申請。")],
+                    )
+                )
+            return
 
         user_session_data[user_id] = {"image_path": temp_file_path, "address": clean_addr}
 
@@ -936,7 +1024,6 @@ def api_manual_import():
         return jsonify({"success": True, "message": "手動匯入成功！"})
     except Exception as e:
         return jsonify({"success": False, "message": f"匯入失敗: {str(e)}"})
-
 
 if __name__ == "__main__":
     app.run(port=5000, debug=True)

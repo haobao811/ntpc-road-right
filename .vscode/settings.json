@@ -3,5 +3,6 @@
         "appl",
         "arcgis",
         "NLSC"
-    ]
+    ],
+    "python.terminal.useEnvFile": true
 }
