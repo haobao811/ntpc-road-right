@@ -1037,6 +1037,9 @@ class IntegratedApp(QtWidgets.QMainWindow):
             self.on_application_dates_loaded(minimum, maximum)
             show_elder_warning(self, "日期超出範圍", f"可申請日期為 {minimum} 至 {maximum}")
             return
+        if (end_dt.date() - start_dt.date()).days >= 2:
+            show_elder_warning(self, "時間錯誤", "施工時長不可跨到第三日！")
+            return
         duration = end_dt - start_dt
 
         if self.parsed_apply_info:

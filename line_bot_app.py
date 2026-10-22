@@ -199,6 +199,9 @@ def api_liff_submit():
         if end_dt <= start_dt:
             return jsonify({"success": False, "message": "結束時間必須大於開始時間！"})
 
+        if (end_dt.date() - start_dt.date()).days >= 2:
+            return jsonify({"success": False, "message": "施工時長不可跨到第三日！"})
+
         duration = end_dt - start_dt
         duration_hours = int(duration.total_seconds() / 3600)
 

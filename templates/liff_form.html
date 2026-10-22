@@ -255,13 +255,11 @@
             placeholder.text = "請選擇施工時長";
             durationCb.appendChild(placeholder);
 
+            const thirdDay = new Date(year, month - 1, day + 2);
             let validCount = 0;
             ALL_DURATIONS.forEach(item => {
                 const endDt = new Date(startDt.getTime() + item.hours * 60 * 60 * 1000);
-                const diffTime = endDt.getTime() - startDt.getTime();
-                const diffDays = diffTime / (1000 * 60 * 60 * 24);
-
-                if (diffDays < 2) {
+                if (endDt < thirdDay) {
                     const opt = document.createElement('option');
                     opt.value = item.hours + "小時";
 
@@ -316,10 +314,8 @@
             const startDt = new Date(year, month - 1, day, startHour, 0);
             const endDt = new Date(startDt.getTime() + durationHours * 60 * 60 * 1000);
 
-            const diffTime = endDt.getTime() - startDt.getTime();
-            const diffDays = diffTime / (1000 * 60 * 60 * 24);
-
-            if (diffDays >= 2) {
+            const thirdDay = new Date(year, month - 1, day + 2);
+            if (endDt >= thirdDay) {
                 statusHint.style.color = "red";
                 statusHint.innerText = "⚠️ 施工時長不可跨到第三日！";
                 return false;
