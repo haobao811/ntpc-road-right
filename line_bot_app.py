@@ -10,6 +10,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from application_dates import ApplicationDatesError, application_date_range
+
 import pandas as pd
 from flask import Flask, abort, jsonify, redirect, render_template, request
 from linebot.v3.exceptions import InvalidSignatureError
@@ -161,7 +163,12 @@ def index():
 # 1. 提供 LIFF 網頁給 LINE 內嵌瀏覽器開啟
 @app.route("/liff-form")
 def liff_form():
-    return render_template("liff_form.html")
+    try:
+        min_date, max_date = application_date_range()
+    except ApplicationDatesError as exc:
+        return str(exc), 503
+    return render_template("liff_form.html", min_application_date=min_date.isoformat(),
+                           max_application_date=max_date.isoformat())
 
 
 # 2. 接收 LIFF 網頁傳過來的時間區間資料
@@ -178,6 +185,16 @@ def api_liff_submit():
         start_str, end_str = time_range.split("~")
         start_dt = datetime.strptime(start_str.strip(), "%Y-%m-%d %H:%M")
         end_dt = datetime.strptime(end_str.strip(), "%Y-%m-%d %H:%M")
+
+        try:
+            min_date, max_date = application_date_range()
+        except ApplicationDatesError as exc:
+            return jsonify({"success": False, "message": str(exc)}), 503
+        if not min_date <= start_dt.date() <= max_date:
+            return jsonify({
+                "success": False,
+                "message": f"可申請日期區間為 {min_date:%Y-%m-%d} 至 {max_date:%Y-%m-%d}",
+            })
 
         if end_dt <= start_dt:
             return jsonify({"success": False, "message": "結束時間必須大於開始時間！"})

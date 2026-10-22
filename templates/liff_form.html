@@ -117,8 +117,9 @@
 
         <div class="form-group">
             <label>施工日期：</label>
-            <input type="date" id="selectedDate" onchange="onDateOrTimeChanged()"
+            <input type="date" id="selectedDate" min="{{ min_application_date }}" max="{{ max_application_date }}" onchange="onDateOrTimeChanged()"
                 onclick="this.showPicker && this.showPicker()">
+            <div class="hint">可申請日期為 {{ min_application_date }} 至 {{ max_application_date }}（依新北市官方系統提供的區間）。</div>
         </div>
 
         <div class="form-group">
@@ -210,15 +211,6 @@
         main();
 
         function initOptions() {
-            const today = new Date();
-            const minDate = new Date(today.getTime() + 9 * 24 * 60 * 60 * 1000);
-            const minDateStr = minDate.toISOString().split('T')[0];
-
-            // 將日期輸入框的最小可選日期設為 9 天後
-            const dateInput = document.getElementById('selectedDate');
-            dateInput.min = minDateStr;
-            // dateInput.value = minDateStr; // 預設帶入最小可選日
-
             const hourCb = document.getElementById('hourCb');
             for (let i = 0; i < 24; i++) {
                 const opt = document.createElement('option');
@@ -297,6 +289,12 @@
             const durationVal = document.getElementById('durationCb').value;
             const statusHint = document.getElementById('statusHint');
 
+            if (dateStr && (dateStr < document.getElementById('selectedDate').min || dateStr > document.getElementById('selectedDate').max)) {
+                statusHint.style.color = "red";
+                statusHint.innerText = `可申請日期為 ${document.getElementById('selectedDate').min} 至 ${document.getElementById('selectedDate').max}`;
+                return false;
+            }
+
             if (!dateStr || hourVal === "" || durationVal === "") {
                 statusHint.style.color = "#666";
                 statusHint.innerText = "請完整填寫日期、開始時間與施工時長。";
@@ -338,7 +336,7 @@
             }
 
             if (!validateAndUpdate()) {
-                alert("選擇的時間不符合系統限制（不可跨到第三日），請重新調整！");
+                alert(document.getElementById('statusHint').innerText);
                 return;
             }
 

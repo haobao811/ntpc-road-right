@@ -9,6 +9,8 @@ import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from application_dates import ApplicationDatesError, application_date_range
+
 from PyQt6 import QtWidgets
 from PyQt6.QtCore import QDate, Qt, QThread, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QTextCharFormat
@@ -36,6 +38,17 @@ from models import ApplicationResultRecord, DynamicApplyInfo
 from threads import AsyncProcessThread, PreloadChiefDataThread, SeleniumThread
 
 logger = logging.getLogger(__name__)
+
+
+class ApplicationDatesThread(QThread):
+    loaded = pyqtSignal(object, object)
+    failed = pyqtSignal(str)
+
+    def run(self):
+        try:
+            self.loaded.emit(*application_date_range())
+        except ApplicationDatesError as exc:
+            self.failed.emit(str(exc))
 
 
 class DragDropLabel(QLabel):
@@ -314,8 +327,9 @@ class IntegratedApp(QtWidgets.QMainWindow):
 
         # 日曆元件
         self.calendar = QCalendarWidget()
-        min_date = QDate.currentDate().addDays(9)
-        self.calendar.setMinimumDate(min_date)
+        min_date = QDate.currentDate()
+        self.calendar.setEnabled(False)
+        self.application_bounds = None
         self.calendar.setFont(QFont("Microsoft JhengHei", 10))
         self.calendar.setMaximumHeight(240)  # 稍微限制高度以容納下方控制項
 
@@ -367,7 +381,7 @@ class IntegratedApp(QtWidgets.QMainWindow):
 
         self.apply_disabled_dates_format(min_date)
         self.calendar.clicked.connect(self.on_date_selected)
-        self.calendar.currentPageChanged.connect(lambda: self.apply_disabled_dates_format(min_date))
+        self.calendar.currentPageChanged.connect(lambda: self.apply_disabled_dates_format(self.calendar.minimumDate()))
 
         self.lbl_selected_date_info = QLabel("⚠️ 尚未選擇日期")
         self.lbl_selected_date_info.setFont(QFont("Microsoft JhengHei", 11, QFont.Weight.Bold))
@@ -529,7 +543,7 @@ class IntegratedApp(QtWidgets.QMainWindow):
         self.right_stack.setCurrentIndex(0)
 
     def apply_disabled_dates_format(self, min_date: QDate):
-        """強行替最小可選擇日期（前 8 天）之前的全部日期著色為灰底灰字"""
+        """強行替最小可選擇日期之前的全部日期著色為灰底灰字"""
         disabled_fmt = QTextCharFormat()
         disabled_fmt.setBackground(QColor("#e9ecef"))
         disabled_fmt.setForeground(QColor("#adb5bd"))
@@ -721,9 +735,16 @@ class IntegratedApp(QtWidgets.QMainWindow):
                 show_elder_warning(self, "提醒", "請輸入包含『新北市』的完整地址！")
                 return False
         elif idx == 2:
+            if not self.application_bounds:
+                show_elder_warning(self, "提醒", "請先取得官方可申請日期區間；若查詢失敗，請返回上一步後重試。")
+                return False
             # 驗證合併後的步驟 3：日期、時間、時長是否完整填寫
             if not self.selected_date:
                 show_elder_warning(self, "提醒", "請在日曆上點選施工日期！")
+                return False
+            minimum, maximum = self.application_bounds
+            if not minimum <= self.selected_date <= maximum:
+                show_elder_warning(self, "提醒", f"可申請日期為 {minimum} 至 {maximum}")
                 return False
             if self.hour_cb.currentIndex() == 0:
                 show_elder_warning(self, "提醒", "請選擇開始時間！")
@@ -767,6 +788,7 @@ class IntegratedApp(QtWidgets.QMainWindow):
 
         # 從地址頁面 (idx == 1) 前往合併日期頁面 (idx == 2) 時觸發背景解析
         if idx == 1:
+            self.load_application_dates()
             if self.parsed_apply_info is None and not self.is_parsing_address:
                 self.start_background_address_parse()
 
@@ -912,7 +934,7 @@ class IntegratedApp(QtWidgets.QMainWindow):
 
     def on_date_selected(self, qdate: QDate):
         min_date = self.calendar.minimumDate()
-        if qdate < min_date:
+        if qdate < min_date or qdate > self.calendar.maximumDate():
             return
 
         if self.last_selected_qdate and self.last_selected_qdate >= min_date:
@@ -976,12 +998,45 @@ class IntegratedApp(QtWidgets.QMainWindow):
             self.last_dir = str(Path(path).parent)
             self.process_selected_image(path)
 
+    def load_application_dates(self):
+        if hasattr(self, "dates_thread") and self.dates_thread.isRunning():
+            return
+        self.application_bounds = None
+        self.calendar.setEnabled(False)
+        self.lbl_selected_date_info.setText("正在取得官方可申請日期區間...")
+        self.dates_thread = ApplicationDatesThread(self)
+        self.dates_thread.loaded.connect(self.on_application_dates_loaded)
+        self.dates_thread.failed.connect(self.on_application_dates_failed)
+        self.dates_thread.start()
+
+    def on_application_dates_loaded(self, minimum, maximum):
+        self.application_bounds = (minimum, maximum)
+        self.calendar.setDateRange(QDate(minimum.year, minimum.month, minimum.day),
+                                   QDate(maximum.year, maximum.month, maximum.day))
+        self.calendar.setEnabled(True)
+        self.apply_disabled_dates_format(self.calendar.minimumDate())
+        self.lbl_selected_date_info.setText(f"可申請日期：{minimum} 至 {maximum}，請選擇日期。")
+        if self.selected_date and not minimum <= self.selected_date <= maximum:
+            self.selected_date = None
+
+    def on_application_dates_failed(self, message):
+        self.lbl_selected_date_info.setText(message + " 請返回上一步後重試。")
+
     def submit(self):
         start_dt, end_dt = self.get_selected_datetime_range()
         if not start_dt or not end_dt:
             show_elder_warning(self, "錯誤", "時間或時長格式不正確！")
             return
 
+        try:
+            minimum, maximum = application_date_range()
+        except ApplicationDatesError as exc:
+            show_elder_warning(self, "日期查詢失敗", str(exc))
+            return
+        if not minimum <= start_dt.date() <= maximum:
+            self.on_application_dates_loaded(minimum, maximum)
+            show_elder_warning(self, "日期超出範圍", f"可申請日期為 {minimum} 至 {maximum}")
+            return
         duration = end_dt - start_dt
 
         if self.parsed_apply_info:
